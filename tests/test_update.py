@@ -34,6 +34,17 @@ def main():
                            update.date(2026, 12, 21), update.date(2026, 12, 21), bar=True)
     assert "statType_hidden=mobile_vs_desktop" in url and "bar=1" in url
 
+    # Twitter is shown under its current name, and merged if X also appears
+    months, series = update.parse_series(
+        '"Date","Twitter","X","Facebook"\n2026-11,54.29,1.0,17.29\n'
+    )
+    assert series["X(Twitter)"] == [55.29], series
+    assert "Twitter" not in series and "X" not in series
+    label, items = update.parse_bar(
+        '"Social Media","Market Share Perc. (21 Dec 2026)"\n"Twitter",65.07\n"Instagram",18.46\n'
+    )
+    assert items[0] == ["X(Twitter)", 65.07], items
+
     print("test_update.py: OK")
 
 

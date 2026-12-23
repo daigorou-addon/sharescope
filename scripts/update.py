@@ -49,6 +49,13 @@ DEVICES = {
 }
 MAX_ITEMS = 25
 
+# StatCounter still calls it "Twitter"; the current name is X.
+RENAME = {"Twitter": "X(Twitter)", "X": "X(Twitter)", "X (Twitter)": "X(Twitter)"}
+
+
+def rename(name):
+    return RENAME.get(name, name)
+
 
 def fetch_csv(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -103,19 +110,28 @@ def parse_series(text):
         raise ValueError(f"unexpected series CSV header: {rows[:1]}")
     names = rows[0][1:]
     months = []
-    series = {name: [] for name in names if name}
+    series = {}
     for row in rows[1:]:
         if not row or not row[0].strip():
             continue
         months.append(row[0].strip())
+        idx = len(months) - 1
         for i, name in enumerate(names, start=1):
             if not name:
                 continue
+            key = rename(name)
+            if key not in series:
+                series[key] = [None] * idx
             raw = row[i].strip() if i < len(row) else ""
             try:
-                series[name].append(float(raw))
+                value = float(raw)
             except ValueError:
-                series[name].append(None)
+                value = None
+            if len(series[key]) == idx:
+                series[key].append(value)
+            elif value is not None:
+                prev = series[key][idx]
+                series[key][idx] = value if prev is None else prev + value
     if not months:
         raise ValueError("series CSV has no data rows")
     return months, series
@@ -127,14 +143,16 @@ def parse_bar(text):
     if len(rows) < 2:
         return "", []
     label = rows[0][1] if len(rows[0]) > 1 else ""
-    items = []
+    totals = {}
     for row in rows[1:]:
         if len(row) < 2 or not row[0].strip():
             continue
         try:
-            items.append([row[0].strip(), float(row[1])])
+            name = rename(row[0].strip())
+            totals[name] = totals.get(name, 0.0) + float(row[1])
         except ValueError:
             continue
+    items = [[name, value] for name, value in totals.items()]
     items.sort(key=lambda x: -x[1])
     return label, items
 
