@@ -57,10 +57,10 @@ def rename(name):
     return RENAME.get(name, name)
 
 
-def fetch_csv(url, expected_header=None):
+def fetch_csv(url, expected_header=None, attempts=5):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     last = None
-    for attempt in range(5):
+    for attempt in range(attempts):
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
                 text = res.read().decode("utf-8", "replace")
@@ -83,8 +83,8 @@ def fetch_csv(url, expected_header=None):
                 return text
         except Exception as exc:  # retry transient failures
             last = exc
-        if attempt < 4:
-            time.sleep((2, 5, 10, 20)[attempt])
+        if attempt < attempts - 1:
+            time.sleep((2, 5, 10, 20)[min(attempt, 3)])
     raise RuntimeError(f"fetch failed: {url}: {last}")
 
 
@@ -231,7 +231,7 @@ def main():
                 day = today - timedelta(days=back)
                 url = build_url(cat, region, "all", "daily", day, day, bar=True)
                 try:
-                    label, items = parse_bar(fetch_csv(url, expected_header=CATEGORIES[cat][2]))
+                    label, items = parse_bar(fetch_csv(url, expected_header=CATEGORIES[cat][2], attempts=2))
                 except Exception as exc:
                     print(f"daily {cat}/{region} {day}: {exc}", file=sys.stderr)
                     items = []
