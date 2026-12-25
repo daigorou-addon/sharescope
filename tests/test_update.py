@@ -2,6 +2,7 @@
 """ShareScope update.py の解析部分のテスト（ネットワークなし）。"""
 import os
 import sys
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import update  # noqa: E402
@@ -44,6 +45,27 @@ def main():
         '"Social Media","Market Share Perc. (21 Dec 2026)"\n"Twitter",65.07\n"Instagram",18.46\n'
     )
     assert items[0] == ["X(Twitter)", 65.07], items
+
+
+    # An HTML error page returned with HTTP 200 is retried, not parsed as CSV.
+    class FakeResponse:
+        def __init__(self, text):
+            self.text = text
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return self.text.encode()
+
+    responses = iter([
+        FakeResponse("<!DOCTYPE html><html>blocked</html>"),
+        FakeResponse('"Date","Chrome"\n2026-12,58.55\n'),
+    ])
+    with patch.object(update.urllib.request, "urlopen", side_effect=lambda *a, **k: next(responses)), \
+            patch.object(update.time, "sleep", lambda *_: None):
+        text = update.fetch_csv("https://example.invalid/chart.php", expected_header="Date")
+    assert text.startswith('"Date"'), text
 
     print("test_update.py: OK")
 

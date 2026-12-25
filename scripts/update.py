@@ -57,19 +57,34 @@ def rename(name):
     return RENAME.get(name, name)
 
 
-def fetch_csv(url):
+def fetch_csv(url, expected_header=None):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     last = None
-    for attempt in range(3):
+    for attempt in range(5):
         try:
             with urllib.request.urlopen(req, timeout=30) as res:
                 text = res.read().decode("utf-8", "replace")
-            if text.strip():
+            stripped = text.lstrip("\ufeff \t\r\n")
+            if not stripped:
+                last = ValueError("empty response")
+            elif stripped.lower().startswith(("<!doctype", "<html")):
+                # StatCounter sometimes returns an HTML error / block page
+                # with HTTP 200 instead of CSV. Treat it as transient.
+                last = ValueError("HTML response instead of CSV")
+            elif expected_header is not None:
+                rows = list(csv.reader(io.StringIO(text)))
+                header = rows[0][0].strip() if rows and rows[0] else ""
+                if header == expected_header:
+                    return text
+                last = ValueError(
+                    f"unexpected CSV header: {header!r} (expected {expected_header!r})"
+                )
+            else:
                 return text
-            last = ValueError("empty response")
         except Exception as exc:  # retry transient failures
             last = exc
-        time.sleep(2 * (attempt + 1))
+        if attempt < 4:
+            time.sleep((2, 5, 10, 20)[attempt])
     raise RuntimeError(f"fetch failed: {url}: {last}")
 
 
@@ -188,7 +203,7 @@ def main():
             monthly[cat][region] = {}
             for device in devices:
                 url = build_url(cat, region, device, "monthly", start, today)
-                months, series = parse_series(fetch_csv(url))
+                months, series = parse_series(fetch_csv(url, expected_header="Date"))
                 if months_ref is None:
                     months_ref = months
                 # rank by latest complete month = second last row when the
@@ -216,7 +231,7 @@ def main():
                 day = today - timedelta(days=back)
                 url = build_url(cat, region, "all", "daily", day, day, bar=True)
                 try:
-                    label, items = parse_bar(fetch_csv(url))
+                    label, items = parse_bar(fetch_csv(url, expected_header=CATEGORIES[cat][2]))
                 except Exception as exc:
                     print(f"daily {cat}/{region} {day}: {exc}", file=sys.stderr)
                     items = []
